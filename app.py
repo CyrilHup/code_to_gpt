@@ -4,6 +4,7 @@ import json
 import sys
 import subprocess
 import shutil
+from datetime import datetime
 
 app = Flask(__name__)
 
@@ -408,6 +409,78 @@ def delete_item():
     except Exception as e:
         app.logger.error(f"Error deleting '{norm_path}': {e}")
         return jsonify(success=False, message=f"Error deleting: {e}"), 500
+
+@app.route('/api/search', methods=['GET'])
+def search_files():
+    """Performs an advanced search based on query parameters."""
+    base_path = os.getcwd()
+    search_name = request.args.get('name', '').lower()
+    search_ext = request.args.get('ext', '').lower()
+    search_date_str = request.args.get('date', '')
+    show_hidden = request.args.get('showHidden', 'false').lower() == 'true'
+
+    search_date = None
+    if search_date_str:
+        try:
+            # Attempt to parse YYYY-MM-DD
+            search_date = datetime.strptime(search_date_str, '%Y-%m-%d')
+        except ValueError:
+            return jsonify(error="Invalid date format. Use YYYY-MM-DD."), 400
+
+    # Load hidden items and excluded dirs (similar to tree structure endpoint)
+    try:
+        with open(HIDE_FILE, 'r', encoding='utf-8') as f:
+            hidden_set = set(json.load(f))
+    except:
+        hidden_set = set()
+    excluded_dirs = {'node_modules', '__pycache__', '.git', '.venv', 'venv'} # Use set for faster lookup
+
+    results = []
+    for root, dirs, files in os.walk(base_path, topdown=True):
+        # Filter excluded directories
+        dirs[:] = [d for d in dirs if d not in excluded_dirs and not d.startswith('.')]
+
+        # Process files in the current directory
+        for name in files:
+            full_path = os.path.join(root, name)
+            norm_full_path = os.path.normpath(full_path)
+
+            # Check if hidden
+            is_hidden_explicitly = norm_full_path in hidden_set
+            is_hidden_convention = name.startswith('.') or any(part.startswith('.') for part in norm_full_path.replace(base_path, '').split(os.sep))
+            is_hidden = is_hidden_explicitly or is_hidden_convention
+
+            if not show_hidden and is_hidden:
+                continue
+
+            # Apply search filters
+            match = True
+            if search_name and search_name not in name.lower():
+                match = False
+            if match and search_ext:
+                file_ext = os.path.splitext(name)[1].lower()
+                if not file_ext == search_ext and not file_ext.endswith(search_ext): # Allow matching like ".py" or "py"
+                    match = False
+            if match and search_date:
+                try:
+                    mtime = os.path.getmtime(full_path)
+                    file_date = datetime.fromtimestamp(mtime)
+                    # Compare only the date part, ignoring time
+                    if file_date.date() < search_date.date():
+                        match = False
+                except OSError:
+                    match = False # Skip if cannot get modification time
+
+            if match:
+                relative_path = os.path.relpath(norm_full_path, base_path).replace(os.sep, '/')
+                results.append({
+                    'id': norm_full_path, # Use full path for jsTree ID
+                    'text': name,
+                    'path': relative_path,
+                    'icon': 'jstree-icon jstree-file' # Mark as file
+                })
+
+    return jsonify(results)
 
 if __name__ == '__main__':
     app.run(debug=True)

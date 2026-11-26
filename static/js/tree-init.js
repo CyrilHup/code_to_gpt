@@ -37,9 +37,25 @@ document.addEventListener('DOMContentLoaded', function() {
 
   // Navigation history stack
   let history = [], histIndex = -1;
+  let isNavigating = false; // Flag to prevent history push during back/forward
+
   function updateNavButtons() {
     $('#btnBack').prop('disabled', histIndex <= 0);
     $('#btnForward').prop('disabled', histIndex >= history.length - 1);
+  }
+
+  function pushHistory(nodeId) {
+    if (isNavigating) return; // Don't push if we are currently navigating back/forward
+    // If we are back in history, truncate the future
+    if (histIndex < history.length - 1) {
+      history = history.slice(0, histIndex + 1);
+    }
+    // Avoid pushing duplicates
+    if (history.length === 0 || history[history.length - 1] !== nodeId) {
+        history.push(nodeId);
+        histIndex++;
+        updateNavButtons();
+    }
   }
 
   // Debounce function
@@ -65,10 +81,74 @@ document.addEventListener('DOMContentLoaded', function() {
     }
   }, 500);
 
+  // Advanced Search
+  const advSearchPane = document.getElementById('advancedSearchPane');
+  const toggleAdvSearchBtn = document.getElementById('toggleAdvancedSearch');
+  const runAdvSearchBtn = document.getElementById('runAdvancedSearch');
+
+  if (toggleAdvSearchBtn && advSearchPane) {
+    toggleAdvSearchBtn.addEventListener('click', () => {
+        advSearchPane.classList.toggle('hidden');
+    });
+  }
+
+  if (runAdvSearchBtn) {
+    runAdvSearchBtn.addEventListener('click', () => {
+        const name = document.getElementById('searchName').value;
+        const ext = document.getElementById('searchExt').value;
+        const date = document.getElementById('searchDate').value;
+        const tree = $('#tree').jstree(true);
+
+        // Construct query params
+        const params = new URLSearchParams();
+        if (name) params.append('name', name);
+        if (ext) params.append('ext', ext.startsWith('.') ? ext : '.' + ext); // Ensure dot prefix
+        if (date) params.append('date', date);
+        params.append('showHidden', window.showHidden);
+
+        // Fetch search results
+        fetch(`/api/search?${params.toString()}`)
+            .then(response => response.json())
+            .then(results => {
+                if (results.error) {
+                    alert(`Search Error: ${results.error}`);
+                    return;
+                }
+                // Clear existing tree and load search results
+                tree.settings.core.data = results; // Override data source
+                tree.refresh(); // Refresh tree with search results
+                history = [];
+                histIndex = -1;
+                updateNavButtons();
+                advSearchPane.classList.add('hidden'); // Hide pane after search
+            })
+            .catch(error => {
+                console.error('Advanced search failed:', error);
+                alert('Advanced search failed. See console for details.');
+            });
+    });
+  }
+
   // Build tree
   $('#tree').jstree({
     core: {
       data: function(node, callback) {
+        // If core.data is an array, it means we are showing search results
+        if (Array.isArray(this.settings.core.data)) {
+            callback.call(this, this.settings.core.data);
+            // Reset data source for next normal browse
+            this.settings.core.data = function(node, callback) {
+                let path = node.id === '#' ? baseDir : node.id;
+                $.getJSON('/api/tree', { path: path, showHidden: window.showHidden }, function(data) {
+                  callback(data);
+                }).fail(function() {
+                  callback([]);
+                  console.error('Failed to load tree data for path:', path);
+                });
+            };
+            return;
+        }
+        // Default behavior: fetch from /api/tree
         let path = node.id === '#' ? baseDir : node.id;
         $.getJSON('/api/tree', { path: path, showHidden: window.showHidden }, function(data) {
           callback(data);
@@ -304,7 +384,13 @@ document.addEventListener('DOMContentLoaded', function() {
   });
 
   // On ready, just enable navigation buttons without expanding tree
-  $('#tree').on('ready.jstree', function() {
+  $('#tree').on('ready.jstree refresh.jstree', function(e, data) {
+    // Only push initial root if history is empty
+    if (history.length === 0) {
+        const rootNode = data.instance.get_node('#'); // Get the effective root
+        const baseNode = data.instance.get_node(baseDir);
+        pushHistory(baseNode ? baseNode.id : '#'); // Push baseDir or root
+    }
     updateNavButtons();
   });
 
@@ -335,11 +421,12 @@ document.addEventListener('DOMContentLoaded', function() {
     const node = data.node;
     const inst = data.instance;
 
-    if (e.originalEvent && $(e.originalEvent.target).hasClass('jstree-checkbox')) {
+    if (isNavigating || (e.originalEvent && $(e.originalEvent.target).hasClass('jstree-checkbox'))) {
         return;
     }
 
     if (inst.is_parent(node)) {
+      pushHistory(node.id); // Push selected directory to history
       inst.toggle_node(node);
     } else {
       fetch(`/api/preview?path=${encodeURIComponent(node.id)}`)
@@ -356,20 +443,43 @@ document.addEventListener('DOMContentLoaded', function() {
   // Back/Forward button handlers
   $('#btnBack').on('click', function() {
     if (histIndex > 0) {
+      isNavigating = true; // Set flag
       histIndex--;
       const id = history[histIndex];
-      $('#tree').jstree(true).deselect_all();
-      $('#tree').jstree(true).select_node(id);
+      const tree = $('#tree').jstree(true);
+      tree.deselect_all();
+      if (tree.get_node(id)) {
+          tree.select_node(id);
+          tree.open_node(id); // Ensure parent is open if navigating back to a file/folder
+      } else {
+          tree.settings.core.data = null; // Ensure it uses the function next time
+          tree.refresh();
+          history = []; // Clear history as it's invalid
+          histIndex = -1;
+      }
       updateNavButtons();
+      isNavigating = false; // Reset flag
     }
   });
+
   $('#btnForward').on('click', function() {
     if (histIndex < history.length - 1) {
+      isNavigating = true; // Set flag
       histIndex++;
       const id = history[histIndex];
-      $('#tree').jstree(true).deselect_all();
-      $('#tree').jstree(true).select_node(id);
+      const tree = $('#tree').jstree(true);
+      tree.deselect_all();
+      if (tree.get_node(id)) {
+          tree.select_node(id);
+          tree.open_node(id);
+      } else {
+          tree.settings.core.data = null;
+          tree.refresh();
+          history = [];
+          histIndex = -1;
+      }
       updateNavButtons();
+      isNavigating = false; // Reset flag
     }
   });
 });

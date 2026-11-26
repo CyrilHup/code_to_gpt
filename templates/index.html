@@ -77,9 +77,35 @@
   <div class="flex h-screen">
     <!-- File tree sidebar -->
     <div class="w-1/3 bg-white dark:bg-gray-900 p-4 flex flex-col">
-      <!-- Search box for filtering file tree -->
-      <div class="mb-2">
-        <input type="text" id="treeSearch" name="treeSearch" placeholder="Search files..." class="w-full px-2 py-1 border rounded bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-gray-100">
+      <!-- Navigation and Search -->
+      <div class="mb-2 space-y-2">
+        <!-- Back/Forward Buttons -->
+        <div class="flex space-x-2">
+            <button id="btnBack" class="px-2 py-1 bg-gray-300 dark:bg-gray-700 rounded disabled:opacity-50" disabled>← Back</button>
+            <button id="btnForward" class="px-2 py-1 bg-gray-300 dark:bg-gray-700 rounded disabled:opacity-50" disabled>Forward →</button>
+        </div>
+        <!-- Simple Search -->
+        <div class="flex space-x-2">
+            <input type="text" id="treeSearch" name="treeSearch" placeholder="Search files..." class="flex-1 px-2 py-1 border rounded bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-gray-100">
+            <button id="toggleAdvancedSearch" class="px-2 py-1 bg-gray-300 dark:bg-gray-700 rounded">Adv.</button>
+        </div>
+        <!-- Advanced Search (hidden by default) -->
+        <div id="advancedSearchPane" class="hidden p-2 border rounded bg-gray-100 dark:bg-gray-800 space-y-2">
+            <h3 class="font-semibold text-sm">Advanced Search</h3>
+            <div>
+                <label for="searchName" class="text-xs">Name contains:</label>
+                <input type="text" id="searchName" name="searchName" class="w-full px-2 py-1 border rounded text-sm bg-gray-50 dark:bg-gray-700">
+            </div>
+            <div>
+                <label for="searchExt" class="text-xs">Extension (e.g. .py):</label>
+                <input type="text" id="searchExt" name="searchExt" class="w-full px-2 py-1 border rounded text-sm bg-gray-50 dark:bg-gray-700">
+            </div>
+            <div>
+                <label for="searchDate" class="text-xs">Modified after (YYYY-MM-DD):</label>
+                <input type="date" id="searchDate" name="searchDate" class="w-full px-2 py-1 border rounded text-sm bg-gray-50 dark:bg-gray-700">
+            </div>
+            <button id="runAdvancedSearch" class="w-full px-2 py-1 bg-blue-600 text-white rounded text-sm">Search</button>
+        </div>
       </div>
       <!-- Tree container -->
       <div id="tree" class="flex-1 overflow-auto"></div>
@@ -120,8 +146,9 @@
           <ul class="list-disc pl-5">
             <template x-for="fav in favorites" :key="fav">
               <li class="flex justify-between items-center">
-                <span x-text="fav"></span>
-                <button @click="removeFavorite(fav)" class="text-red-500 hover:underline">Remove</button>
+                <!-- Make the favorite path clickable -->
+                <span @click="navigateToFavorite(fav)" x-text="fav" class="cursor-pointer hover:underline text-blue-600 dark:text-blue-400"></span>
+                <button @click="removeFavorite(fav)" class="text-red-500 hover:underline ml-4">Remove</button>
               </li>
             </template>
           </ul>

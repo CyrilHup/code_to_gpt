@@ -82,6 +82,8 @@ document.addEventListener('alpine:init', () => {
     newFav: '',
     hidden: [],
     newHidden: '',
+    saveTimeout: null,
+
     async fetchOptions() {
       try {
         const res = await fetch('/api/options');
@@ -134,8 +136,9 @@ document.addEventListener('alpine:init', () => {
           this.saveExtensions();
         }, 500); // Save after 500ms of inactivity
       });
+      this.fetchOptions(); // Fetch initial data
+      this.fetchHidden();
     },
-    saveTimeout: null,
     async addFavorite() {
       if (!this.newFav) return;
       if (!this.favorites.includes(this.newFav)) {
@@ -158,6 +161,26 @@ document.addEventListener('alpine:init', () => {
         });
       } catch (e) {
         console.error('Failed to save favorites', e);
+      }
+    },
+    navigateToFavorite(favPath) {
+      const tree = $('#tree').jstree(true);
+      if (!tree) return;
+
+      // jsTree uses the full path as the node ID
+      const nodeId = favPath;
+
+      // Check if the node exists
+      const node = tree.get_node(nodeId);
+
+      if (node) {
+        // Node exists, select it
+        tree.deselect_all();
+        tree.select_node(nodeId);
+        tree.open_node(nodeId); // Ensure it's visible
+      } else {
+        // Node doesn't exist, likely outside the current tree view or needs loading
+        alert("Favorite path not found in the current tree view. It might be hidden or in an unopened directory.");
       }
     },
     async addHidden() {
